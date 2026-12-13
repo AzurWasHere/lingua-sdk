@@ -374,11 +374,12 @@ describe("translate: sentinel tokens through engine stubs", () => {
       [ENGINES]: `استخدم محركي ${RLM}[[١]][[٠]][[٢]]${RLM} و${RLM}[[٣]]${RLM} يا ${RLM}[[٤]]${RLM}.`,
     },
   };
-  // LibreTranslate en→es translated the old sentinel's acronym: LNG0 came back as GNL0.
+  // LibreTranslate en→es translated the old sentinel's acronym: LNG0 came back as GNL0. The stub
+  // applies that rewrite to what it receives, so a segment holding LNG would miss its reply.
   const libre: Engine = (text, target) => {
-    const reply = replies[target]?.[text];
+    const reply = replies[target]?.[text.replace(/LNG/g, "GNL")];
     if (reply === undefined) throw new Error(`unexpected segment for ${target}: ${text}`);
-    return reply.replace(/LNG/g, "GNL");
+    return reply;
   };
 
   it.each([

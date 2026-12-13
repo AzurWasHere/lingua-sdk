@@ -200,6 +200,15 @@ describe("icu driver: plural lifting", () => {
     );
   });
 
+  it("keeps a bracketed example number translatable", () => {
+    const message = "{n, plural, one {[#] item} other {[#] items}}";
+    const prepared = prepare(message, "es");
+    expect(prepared.segments).toEqual(["[1] item", "[2] items"]);
+    const result = identity(prepared);
+    expect(result).toEqual({ text: expect.any(String), needsReview: false });
+    expect(ast(result.text)).toEqual(ast(message));
+  });
+
   it("escapes a literal # that moves into a plural branch", () => {
     const prepared = prepare("Ticket #7: {n, plural, one {# seat} other {# seats}}", "en");
     expect(prepared.segments).toEqual(["Ticket #7: 1 seat", "Ticket #7: 2 seats"]);

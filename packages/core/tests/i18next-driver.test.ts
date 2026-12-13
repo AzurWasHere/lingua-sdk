@@ -128,6 +128,12 @@ describe("i18next driver: prepare", () => {
     expect(identity(prepared)).toEqual({ text: "{{count}} items", needsReview: false });
   });
 
+  it("keeps a bracketed example number translatable", () => {
+    const prepared = prepare("[{{count}}] items", ctx("en", { pluralCategory: "one" }));
+    expect(prepared.segments).toEqual(["[1] items"]);
+    expect(identity(prepared)).toEqual({ text: "[{{count}}] items", needsReview: false });
+  });
+
   it("does not confuse the example number with digits inside tokens", () => {
     const prepared = prepare("<1>{{count}}</1> item", ctx("en", { pluralCategory: "one" }));
     expect(prepared.segments).toEqual(["[[0]]1[[1]] item"]);

@@ -71,12 +71,17 @@ describe("tokens", () => {
 
   it("protects literal text that looks like a token", () => {
     const tokenizer = createTokenizer();
-    const segment = protectTerms("See note [1] and [[2]]", [], tokenizer);
-    expect(segment).toBe("See note [[0]] and [[1]]");
-    expect(restoreTokens("Siehe Anmerkung [[0]] und [[1]]", tokenizer.originals)).toEqual({
-      text: "Siehe Anmerkung [1] und [[2]]",
+    const segment = protectTerms("See note [1], [[2] and [[3]]", [], tokenizer);
+    expect(segment).toBe("See note [1], [[0]] and [[1]]");
+    expect(restoreTokens("Siehe Anmerkung [1], [[0]] und [[1]]", tokenizer.originals)).toEqual({
+      text: "Siehe Anmerkung [1], [[2] und [[3]]",
       ok: true,
     });
+  });
+
+  it("does not read a single-bracketed number as a token", () => {
+    expect(restoreTokens("[1] item [[0]]", ["{x}"])).toEqual({ text: "[1] item {x}", ok: true });
+    expect(swapExampleNumber("[1] item", 1, "#")).toEqual({ text: "[#] item", ok: true });
   });
 
   it("recognizes token-only text", () => {

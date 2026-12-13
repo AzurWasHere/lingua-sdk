@@ -30,11 +30,14 @@ const DIGITS = "[0-9\\uFF10-\\uFF19\\u0660-\\u0669\\u06F0-\\u06F9]+";
 
 /**
  * Matches a token as engines return it: fullwidth brackets or digits (`ja`, `zh`), Arabic-Indic
- * digits and bidi marks (`ar`, `fa`), inner spaces, or one bracket dropped on either side.
- * Literal text that matches is protected as a token of its own, so a match is never ambiguous.
+ * digits and bidi marks (`ar`, `fa`), inner spaces, or one bracket dropped on one side.
+ * A single-bracketed number (`[1]`) is never a token: it is ordinary text, including a plural
+ * example number placed between brackets (`[#]` → `[1]`). Literal text that matches is
+ * protected as a token of its own, so a match is never ambiguous.
  */
 export const TOKEN_PATTERN = new RegExp(
-  `${OPEN}(?:${GAP}${OPEN})?${GAP}(${DIGITS})${GAP}${CLOSE}(?:${GAP}${CLOSE})?`,
+  `(?=${OPEN}${GAP}${OPEN}|${OPEN}${GAP}${DIGITS}${GAP}${CLOSE}${GAP}${CLOSE})` +
+    `${OPEN}(?:${GAP}${OPEN})?${GAP}(${DIGITS})${GAP}${CLOSE}(?:${GAP}${CLOSE})?`,
   "g",
 );
 
@@ -143,7 +146,7 @@ export function swapExampleNumber(
   replacement: string,
 ): { text: string; ok: boolean } {
   const pattern = new RegExp(
-    `(?<!\\d|\\d[.,]|${OPEN}\\s?)${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
+    `(?<!\\d|\\d[.,]|${OPEN}${GAP}${OPEN}${GAP})${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
     "g",
   );
   const count = text.match(pattern)?.length ?? 0;
