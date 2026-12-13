@@ -7,3 +7,5 @@ coverage
 .DS_Store
 examples/**/.next
 examples/**/dist
+.claude/worktrees/
+.claude/settings.local.json
