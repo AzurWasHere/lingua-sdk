@@ -248,8 +248,9 @@ function plain(text: string, ctx: PrepareContext): PreparedMessage {
   return {
     segments: [segment],
     restore([translated]) {
-      const restored = restoreTokens(translated ?? segment, tokenizer.originals);
-      return { text: restored.text, needsReview: !restored.ok };
+      const restored = restoreTokens(translated ?? segment, tokenizer.originals, segment);
+      if (restored.ok) return { text: restored.text, needsReview: false };
+      return { text: restored.text, needsReview: true, tokenLost: true };
     },
   };
 }
@@ -270,8 +271,35 @@ function collectLiterals(
   });
 }
 
-/** Translates only the literal fragments in place; structurally safe, always flagged for review. */
+function hasExampleNumber(locale: string, category: string, type: "cardinal" | "ordinal") {
+  try {
+    exampleNumber(locale, category, type);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** True when a plural lacks a branch the target locale selects (lifting would have added it). */
+function missesTargetCategories(elements: MessageFormatElement[], targetLocale: string): boolean {
+  return elements.some((el) => {
+    if (el.type === TYPE.plural) {
+      const type = el.pluralType === "ordinal" ? "ordinal" : "cardinal";
+      const missing = pluralCategories(targetLocale, type).some(
+        (category) => !(category in el.options) && hasExampleNumber(targetLocale, category, type),
+      );
+      if (missing) return true;
+    }
+    return missesTargetCategories(childrenOf(el), targetLocale);
+  });
+}
+
+/**
+ * Translates only the literal fragments in place; structurally safe. Flagged for review only when
+ * a term token is lost or a plural keeps fewer branches than the target locale selects.
+ */
 function perLiteral(text: string, parsed: Parsed, ctx: PrepareContext): PreparedMessage {
+  const pluralsIncomplete = missesTargetCategories(parsed.ast, ctx.targetLocale);
   const literals = collectLiterals(parsed.ast, false).map(({ el, inPlural }) => {
     const tokenizer = createTokenizer();
     const value = el.value.trim();
@@ -281,15 +309,22 @@ function perLiteral(text: string, parsed: Parsed, ctx: PrepareContext): Prepared
   return {
     segments: literals.map(({ segment }) => segment),
     restore(translated) {
+      let ok = true;
       const result = literals.reduceRight((out, { el, inPlural, value, segment, originals }, i) => {
         const lead = el.value.slice(0, el.value.indexOf(value));
         const trail = el.value.slice(el.value.indexOf(value) + value.length);
-        const body = restoreTokens(escapeIcu(translated[i] ?? segment, inPlural), originals).text;
+        const body = restoreTokens(
+          escapeIcu(translated[i] ?? segment, inPlural),
+          originals,
+          segment,
+        );
+        if (!body.ok) ok = false;
         const start = el.location?.start.offset ?? 0;
         const end = el.location?.end.offset ?? 0;
-        return `${out.slice(0, start)}${lead}${body}${trail}${out.slice(end)}`;
+        return `${out.slice(0, start)}${lead}${body.text}${trail}${out.slice(end)}`;
       }, text);
-      return { text: result, needsReview: true };
+      if (!ok) return { text: result, needsReview: true, tokenLost: true };
+      return { text: result, needsReview: pluralsIncomplete };
     },
   };
 }
@@ -328,10 +363,11 @@ function lifted(text: string, parsed: Parsed, ctx: PrepareContext): PreparedMess
       let needsReview = false;
       let tokensOk = true;
       const texts = prepared.map(({ segment, swaps, inPlural, originals }, i) => {
-        // Tokens are parked as private-use chars so `LNG0` + `1` doesn't hide the example number.
+        // Tokens are parked as private-use chars so the digits of a `[[1]]` token don't hide the example number.
         const parked = restoreTokens(
           escapeIcu(translated[i] ?? segment, inPlural),
           originals.map((_, index) => String.fromCharCode(PARK + index)),
+          segment,
         );
         if (!parked.ok) tokensOk = false;
         // ponytail: two plurals sharing an example number (en one/one = 1) can't be swapped back; they get flagged for review.
@@ -344,7 +380,12 @@ function lifted(text: string, parsed: Parsed, ctx: PrepareContext): PreparedMess
       });
       const message = assemble(root, texts);
       if (!tokensOk) {
-        return { text: message, needsReview: true, fallback: perLiteral(text, parsed, ctx) };
+        return {
+          text: message,
+          needsReview: true,
+          tokenLost: true,
+          fallback: perLiteral(text, parsed, ctx),
+        };
       }
       return { text: message, needsReview: needsReview || !isValid(message, parsed.ignoreTag) };
     },

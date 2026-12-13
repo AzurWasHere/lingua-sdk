@@ -44,7 +44,8 @@ This repo has no interface, so no issue should carry the `ui` label. When a chan
 - The API key is read only from the environment variable named by `api.keyEnv`; never log, write or commit a key; a literal `lk_live_` in a config stays a hard error.
 - Tests never call the real Lingua API: inject `fetch`, or use a local `node:http` server on port 0.
 - The merge rules in `docs/architecture.md` are invariants: `translate` never writes the source catalog; manual translations are never overwritten; catalogs and lockfile are written after every API batch; key order, shape and indentation are preserved.
-- Placeholders, tags and `doNotTranslate` terms never reach the engine: format drivers swap them for `LNG<n>` tokens, verify that each appears exactly once on restore, and otherwise fall back to per-fragment translation and flag `needsReview`.
+- Placeholders, tags and `doNotTranslate` terms never reach the engine: format drivers swap them for `[[<n>]]` tokens (never letters an engine could translate), verify that each appears exactly once on restore, and otherwise report `tokenLost` and fall back to per-fragment translation. The fallback is flagged `needsReview` only when a token is lost again; then `translate` writes the source text, never the damaged translation, and reports the key. Tokens never contain letters (`docs/adr/0001-sentinel-tokens-are-letter-free-double-bracket-digits.md`); a lost token keeps the source text (`docs/adr/0003-lost-token-keeps-source-text.md`).
+- Source text that looks like a token is tokenized itself in `protectTerms`, so restore can stay lenient (`docs/adr/0002-look-alike-source-text-is-tokenized.md`).
 - Plural branches expand to the target locale's `Intl.PluralRules` categories, never the source locale's.
 - Key paths are arrays in code and JSON Pointers (RFC 6901) when serialized; lockfile keys stay sorted.
 - Integrations keep no module-level singletons; they read the runtime's own context or provider.
@@ -75,7 +76,7 @@ This repo has no interface, so no issue should carry the `ui` label. When a chan
 ### Placeholder and plural correctness
 
 - A placeholder, tag or `doNotTranslate` term sent to the engine untokenized.
-- Restore that does not check each token appears exactly once; a fallback that does not flag `needsReview`.
+- Restore that does not check each token appears exactly once; a lost token that is not reported as `tokenLost`; a damaged or sentinel-bearing translation written to a catalog.
 - Plural categories taken from the source locale.
 - The number of vue-i18n plural forms changed.
 

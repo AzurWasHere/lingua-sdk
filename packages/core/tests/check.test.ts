@@ -9,7 +9,7 @@ const client = () => ({
   translate: vi.fn(),
   translateBatch: vi.fn(async ({ texts, target }: TranslateBatchParams) => ({
     translations: texts.map((text) => ({
-      text: `[${target}] ${text}`,
+      text: `(${target}) ${text}`,
       detected: "en",
       confidence: 1,
       engine: "libre" as const,
@@ -78,7 +78,7 @@ describe("check", () => {
   });
 
   it("reports unused target keys", async () => {
-    await put("messages/fr.json", { greeting: "[fr] Hello", count: 3, extra: "En trop" });
+    await put("messages/fr.json", { greeting: "(fr) Hello", count: 3, extra: "En trop" });
     expect(await kinds()).toEqual([["unused", "fr", "|/extra"]]);
   });
 

@@ -5,55 +5,156 @@ export interface Tokenizer {
   originals: string[];
 }
 
+/**
+ * Sentinel tokens are `[[0]]`, `[[1]]`, …: digits between double brackets. They are not a word
+ * or acronym in any language, so no engine translates or transliterates them (`LNG0` came back
+ * from LibreTranslate as `GNL0`), and the brackets keep a token apart from neighbouring words.
+ */
 export function createTokenizer(): Tokenizer {
   const originals: string[] = [];
   return {
     originals,
     token(original) {
       originals.push(original);
-      return `LNG${originals.length - 1}`;
+      return `[[${originals.length - 1}]]`;
     },
   };
 }
 
-/** Engines may change the case of a token or insert a space before its index. */
-export const TOKEN_PATTERN = /lng\s?(\d+)/gi;
+const OPEN = "[\\[\\uFF3B]";
+const CLOSE = "[\\]\\uFF3D]";
+/** Whitespace and the bidi marks (LRM, RLM, ALM) engines insert around tokens in RTL text. */
+const GAP = "[\\s\\u200E\\u200F\\u061C]*";
+/** ASCII, fullwidth, Arabic-Indic and Extended Arabic-Indic digits. */
+const DIGITS = "[0-9\\uFF10-\\uFF19\\u0660-\\u0669\\u06F0-\\u06F9]+";
 
-export function restoreTokens(text: string, originals: string[]): { text: string; ok: boolean } {
+/**
+ * Matches a token as engines return it: fullwidth brackets or digits (`ja`, `zh`), Arabic-Indic
+ * digits and bidi marks (`ar`, `fa`), inner spaces, or one bracket dropped on one side.
+ * A single-bracketed number (`[1]`) is never a token: it is ordinary text, including a plural
+ * example number placed between brackets (`[#]` → `[1]`). Literal text that matches is
+ * protected as a token of its own, so a match is never ambiguous.
+ */
+export const TOKEN_PATTERN = new RegExp(
+  `(?=${OPEN}${GAP}${OPEN}|${OPEN}${GAP}${DIGITS}${GAP}${CLOSE}${GAP}${CLOSE})` +
+    `${OPEN}(?:${GAP}${OPEN})?${GAP}(${DIGITS})${GAP}${CLOSE}(?:${GAP}${CLOSE})?`,
+  "g",
+);
+
+const ONLY_TOKENS = new RegExp(`^\\s*(?:${TOKEN_PATTERN.source}\\s*)*$`);
+
+/** True when the text holds nothing to translate: only tokens and whitespace. */
+export function isTokensOnly(text: string): boolean {
+  return ONLY_TOKENS.test(text);
+}
+
+const DIGIT_ZEROS = [0x30, 0xff10, 0x0660, 0x06f0];
+
+function asciiDigits(digits: string): string {
+  return [...digits]
+    .map((char) => {
+      const code = char.charCodeAt(0);
+      const zero = DIGIT_ZEROS.find((start) => code >= start && code <= start + 9) ?? 0x30;
+      return String(code - zero);
+    })
+    .join("");
+}
+
+const OPENERS = new RegExp(OPEN, "g");
+const CLOSERS = new RegExp(CLOSE, "g");
+
+/** Brackets an engine may wrap a token in: ASCII, fullwidth and lenticular (`【】`). */
+const WRAPPER = /[[\]［］【】]/;
+const GAP_CHAR = /[\s‎‏؜]/;
+
+interface TokenEdge {
+  index: string;
+  /** A bracket touches the token on that side, across whitespace and bidi marks. */
+  before: boolean;
+  after: boolean;
+}
+
+/** One entry per token match; a neighbouring token is not a bracket. */
+function tokenEdges(text: string): TokenEdge[] {
+  const spans = [...text.matchAll(TOKEN_PATTERN)].map((match) => ({
+    index: asciiDigits(match[1] ?? ""),
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  const inToken = (i: number) => spans.some(({ start, end }) => i >= start && i < end);
+  const touches = (from: number, step: 1 | -1) => {
+    let i = from;
+    while (i >= 0 && i < text.length && GAP_CHAR.test(text.charAt(i))) i += step;
+    return i >= 0 && i < text.length && !inToken(i) && WRAPPER.test(text.charAt(i));
+  };
+  return spans.map(({ index, start, end }) => ({
+    index,
+    before: touches(start - 1, -1),
+    after: touches(end, 1),
+  }));
+}
+
+/**
+ * True when the translation adds a bracket the segment sent did not have. Engines wrap tokens in
+ * brackets (`[[[0]]]]`); the tolerant match restores the token but would leave the bracket in the
+ * message. Two checks: a bracket touching a token on a side where the sent token had none (this
+ * catches a bracket moved from the source text to a token, which keeps the totals equal), and more
+ * `[` or `]` outside tokens than the segment sent. A segment without tokens is never checked:
+ * there is no token to damage, so a bracket the engine adds there is its own translation.
+ */
+function hasStrayBrackets(translated: string, sent: string): boolean {
+  const sentEdges = new Map(tokenEdges(sent).map((edge) => [edge.index, edge]));
+  if (sentEdges.size === 0) return false;
+  const moved = tokenEdges(translated).some(({ index, before, after }) => {
+    const edge = sentEdges.get(index);
+    return edge !== undefined && ((before && !edge.before) || (after && !edge.after));
+  });
+  if (moved) return true;
+  const outside = (text: string) => text.replace(TOKEN_PATTERN, "");
+  const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  const [got, want] = [outside(translated), outside(sent)];
+  return count(got, OPENERS) > count(want, OPENERS) || count(got, CLOSERS) > count(want, CLOSERS);
+}
+
+/**
+ * `ok` is true only when every original appears exactly once, no unknown token remains, and the
+ * translation adds no bracket that the segment `sent` did not hold outside its tokens.
+ */
+export function restoreTokens(
+  text: string,
+  originals: string[],
+  sent: string,
+): { text: string; ok: boolean } {
   const seen = originals.map(() => 0);
   let ok = true;
-  // A token followed by text digits (`LNG0` + `1` → `LNG01`) keeps the longest valid index, no leading zeros.
   const restored = text.replace(TOKEN_PATTERN, (match, digits: string) => {
-    const length = [...digits].reduce((best, _, i) => {
-      const prefix = digits.slice(0, i + 1);
-      const valid =
-        (prefix === "0" || !prefix.startsWith("0")) && Number(prefix) < originals.length;
-      return valid ? i + 1 : best;
-    }, 0);
-    const index = Number(digits.slice(0, length));
-    if (length === 0) {
+    const index = asciiDigits(digits);
+    const original = originals[Number(index)];
+    if (original === undefined || (index !== "0" && index.startsWith("0"))) {
       ok = false;
       return match;
     }
-    seen[index] = (seen[index] ?? 0) + 1;
-    return `${originals[index]}${digits.slice(length)}`;
+    seen[Number(index)] = (seen[Number(index)] ?? 0) + 1;
+    return original;
   });
-  return { text: restored, ok: ok && seen.every((count) => count === 1) };
+  const complete = seen.every((count) => count === 1);
+  return { text: restored, ok: ok && complete && !hasStrayBrackets(text, sent) };
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 
-/** Replaces each term occurrence (case-sensitive, longest first) with a token. */
+/**
+ * Replaces each term occurrence (case-sensitive, longest first) with a token. Literal text that
+ * looks like a token (`[1]`, `[[2]]`) is tokenized too, so restore never mistakes it for one.
+ */
 export function protectTerms(
   text: string,
   terms: string[],
   tokenizer: Pick<Tokenizer, "token">,
 ): string {
   const sorted = terms.filter((term) => term !== "").sort((a, b) => b.length - a.length);
-  if (sorted.length === 0) return text;
-  return text.replace(new RegExp(sorted.map(escapeRegExp).join("|"), "g"), (term) =>
-    tokenizer.token(term),
-  );
+  const pattern = [...sorted.map(escapeRegExp), TOKEN_PATTERN.source].join("|");
+  return text.replace(new RegExp(pattern, "g"), (match) => tokenizer.token(match));
 }
 
 const CATEGORY_ORDER = ["zero", "one", "two", "few", "many", "other"];
@@ -109,8 +210,8 @@ export function swapExampleNumber(
   replacement: string,
 ): { text: string; ok: boolean } {
   const pattern = new RegExp(
-    `(?<!\\d|\\d[.,]|lng\\s?)${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
-    "gi",
+    `(?<!\\d|\\d[.,]|${OPEN}${GAP}${OPEN}${GAP})${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
+    "g",
   );
   const count = text.match(pattern)?.length ?? 0;
   if (count !== 1) return { text, ok: false };

@@ -105,7 +105,7 @@ describe("i18next driver: prepare", () => {
   it("tokenizes interpolations", () => {
     const message = "Hello {{name}}, you have {{- html}} and {{val, currency}}";
     const prepared = prepare(message);
-    expect(prepared.segments).toEqual(["Hello LNG0, you have LNG1 and LNG2"]);
+    expect(prepared.segments).toEqual(["Hello [[0]], you have [[1]] and [[2]]"]);
     expect(identity(prepared)).toEqual({ text: message, needsReview: false });
     expect(prepared.restore(prepared.segments.map(upper))).toEqual({
       text: "HELLO {{name}}, YOU HAVE {{- html}} AND {{val, currency}}",
@@ -114,9 +114,9 @@ describe("i18next driver: prepare", () => {
   });
 
   it("tokenizes nesting and tags", () => {
-    expect(prepare('$t(other.key, {"x": 1}) rest').segments).toEqual(["LNG0 rest"]);
+    expect(prepare('$t(other.key, {"x": 1}) rest').segments).toEqual(["[[0]] rest"]);
     const prepared = prepare("<0>Click</0> <strong>here</strong><br/>");
-    expect(prepared.segments).toEqual(["LNG0ClickLNG1 LNG2hereLNG3LNG4"]);
+    expect(prepared.segments).toEqual(["[[0]]Click[[1]] [[2]]here[[3]][[4]]"]);
     expect(prepared.restore(prepared.segments.map(upper)).text).toBe(
       "<0>CLICK</0> <strong>HERE</strong><br/>",
     );
@@ -128,15 +128,21 @@ describe("i18next driver: prepare", () => {
     expect(identity(prepared)).toEqual({ text: "{{count}} items", needsReview: false });
   });
 
+  it("keeps a bracketed example number translatable", () => {
+    const prepared = prepare("[{{count}}] items", ctx("en", { pluralCategory: "one" }));
+    expect(prepared.segments).toEqual(["[1] items"]);
+    expect(identity(prepared)).toEqual({ text: "[{{count}}] items", needsReview: false });
+  });
+
   it("does not confuse the example number with digits inside tokens", () => {
     const prepared = prepare("<1>{{count}}</1> item", ctx("en", { pluralCategory: "one" }));
-    expect(prepared.segments).toEqual(["LNG01LNG1 item"]);
+    expect(prepared.segments).toEqual(["[[0]]1[[1]] item"]);
     expect(identity(prepared)).toEqual({ text: "<1>{{count}}</1> item", needsReview: false });
   });
 
   it("keeps {{count}} as a token without a small example number", () => {
     const prepared = prepare("{{count}} items", ctx("fr", { pluralCategory: "many" }));
-    expect(prepared.segments).toEqual(["LNG0 items"]);
+    expect(prepared.segments).toEqual(["[[0]] items"]);
   });
 
   it("retries with {{count}} protected when the number is spelled out", () => {
@@ -144,21 +150,21 @@ describe("i18next driver: prepare", () => {
     const result = prepared.restore(["два предмета"]);
     expect(result.needsReview).toBe(true);
     const fallback = result.fallback as PreparedMessage;
-    expect(fallback.segments).toEqual(["LNG0 items"]);
-    const retried = fallback.restore(["LNG0 предмета"]);
+    expect(fallback.segments).toEqual(["[[0]] items"]);
+    const retried = fallback.restore(["[[0]] предмета"]);
     expect(retried).toEqual({ text: "{{count}} предмета", needsReview: false });
     expect(fallback.restore(["предмета"]).fallback).toBeUndefined();
   });
 
   it("falls back to per-literal translation when a token is lost", () => {
     const prepared = prepare("Hello {{name}}, welcome to <b>our site</b>");
-    const result = prepared.restore([prepared.segments[0]?.replace("LNG0", "") ?? ""]);
+    const result = prepared.restore([prepared.segments[0]?.replace("[[0]]", "") ?? ""]);
     expect(result.needsReview).toBe(true);
     expect(result.fallback?.segments).toEqual(["Hello", ", welcome to", "our site"]);
     const fallback = result.fallback?.restore(["Hallo", ", willkommen auf", "unserer Seite"]);
     expect(fallback).toEqual({
       text: "Hallo {{name}}, willkommen auf <b>unserer Seite</b>",
-      needsReview: true,
+      needsReview: false,
     });
     expect(fallback?.fallback).toBeUndefined();
   });

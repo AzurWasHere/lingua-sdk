@@ -18,7 +18,7 @@ function fakeClient() {
     translateBatch: vi.fn(
       async ({ texts, target }: TranslateBatchParams): Promise<TranslateBatchResult> => ({
         translations: texts.map((text) => ({
-          text: `[${target}] ${text}`,
+          text: `(${target}) ${text}`,
           detected: "en",
           confidence: 1,
           engine: "libre",
@@ -249,15 +249,15 @@ describe("extract", () => {
     await extract(config());
     await translate({ config: config(), client: fakeClient() });
     expect(await json("messages/es.json")).toEqual({
-      [hello]: "[es] Hello",
-      [save]: "[es] Save",
-      [bye]: "[es] Bye",
+      [hello]: "(es) Hello",
+      [save]: "(es) Save",
+      [bye]: "(es) Bye",
     });
 
     await extract(config());
     expect((await json("lingua.lock.json")).entries[`|/${hello}`]).toMatchObject({
       extracted: true,
-      targets: { es: { text: "[es] Hello" } },
+      targets: { es: { text: "(es) Hello" } },
     });
     const client = fakeClient();
     await translate({ config: config(), client });

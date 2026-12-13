@@ -43,7 +43,10 @@ export function tokenize(text: string, pattern: RegExp, terms: string[]) {
   return { segment, originals: tokenizer.originals };
 }
 
-/** Translates only the literal fragments between placeholders; always flagged for review. */
+/**
+ * Translates only the literal fragments between placeholders. Placeholders never reach the
+ * engine, so the structure is safe; the result is flagged only when a term token is lost.
+ */
 export function perLiteral(
   forms: string[],
   pattern: RegExp,
@@ -64,11 +67,14 @@ export function perLiteral(
     segments: literals.map(({ segment }) => segment),
     restore(translated) {
       const parts = split.map((form) => [...form]);
+      let ok = true;
       literals.forEach(({ f, p, lead, trail, segment, originals }, i) => {
-        const body = restoreTokens(translated[i] ?? segment, originals).text;
-        (parts[f] as string[])[p] = `${lead}${body}${trail}`;
+        const body = restoreTokens(translated[i] ?? segment, originals, segment);
+        if (!body.ok) ok = false;
+        (parts[f] as string[])[p] = `${lead}${body.text}${trail}`;
       });
-      return { text: parts.map((form) => form.join("")).join(separator), needsReview: true };
+      const text = parts.map((form) => form.join("")).join(separator);
+      return ok ? { text, needsReview: false } : { text, needsReview: true, tokenLost: true };
     },
   };
 }
@@ -124,16 +130,18 @@ function prepareMessage(
   return {
     segments: [segment],
     restore([translated]) {
-      // Tokens are parked as private-use chars so `<1>` or `LNG0` + `1` don't hide the example number.
+      // Tokens are parked as private-use chars so the digits of `<1>` or `[[1]]` don't hide the example number.
       const parked = restoreTokens(
         translated ?? segment,
         originals.map((_, i) => String.fromCharCode(PARK + i)),
+        segment,
       );
       const swapped =
         count === undefined ? parked : swapExampleNumber(parked.text, count, "{{count}}");
       const result = {
         text: swapped.text.replace(PARKED, (char) => originals[char.charCodeAt(0) - PARK] ?? char),
         needsReview: !parked.ok || !swapped.ok,
+        ...(parked.ok ? {} : { tokenLost: true as const }),
       };
       if (isFallback || !result.needsReview) return result;
       return {
