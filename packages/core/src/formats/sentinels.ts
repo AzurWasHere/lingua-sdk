@@ -63,12 +63,53 @@ function asciiDigits(digits: string): string {
 const OPENERS = new RegExp(OPEN, "g");
 const CLOSERS = new RegExp(CLOSE, "g");
 
+/** Brackets an engine may wrap a token in: ASCII, fullwidth and lenticular (`【】`). */
+const WRAPPER = /[[\]［］【】]/;
+const GAP_CHAR = /[\s‎‏؜]/;
+
+interface TokenEdge {
+  index: string;
+  /** A bracket touches the token on that side, across whitespace and bidi marks. */
+  before: boolean;
+  after: boolean;
+}
+
+/** One entry per token match; a neighbouring token is not a bracket. */
+function tokenEdges(text: string): TokenEdge[] {
+  const spans = [...text.matchAll(TOKEN_PATTERN)].map((match) => ({
+    index: asciiDigits(match[1] ?? ""),
+    start: match.index,
+    end: match.index + match[0].length,
+  }));
+  const inToken = (i: number) => spans.some(({ start, end }) => i >= start && i < end);
+  const touches = (from: number, step: 1 | -1) => {
+    let i = from;
+    while (i >= 0 && i < text.length && GAP_CHAR.test(text.charAt(i))) i += step;
+    return i >= 0 && i < text.length && !inToken(i) && WRAPPER.test(text.charAt(i));
+  };
+  return spans.map(({ index, start, end }) => ({
+    index,
+    before: touches(start - 1, -1),
+    after: touches(end, 1),
+  }));
+}
+
 /**
- * True when the translation holds more opening or closing brackets outside tokens than the
- * segment sent. Engines add brackets around tokens (`[[[0]]]]`); a tolerant match restores the
- * token but would leave the extra bracket in the message.
+ * True when the translation adds a bracket the segment sent did not have. Engines wrap tokens in
+ * brackets (`[[[0]]]]`); the tolerant match restores the token but would leave the bracket in the
+ * message. Two checks: a bracket touching a token on a side where the sent token had none (this
+ * catches a bracket moved from the source text to a token, which keeps the totals equal), and more
+ * `[` or `]` outside tokens than the segment sent. A segment without tokens is never checked:
+ * there is no token to damage, so a bracket the engine adds there is its own translation.
  */
 function hasStrayBrackets(translated: string, sent: string): boolean {
+  const sentEdges = new Map(tokenEdges(sent).map((edge) => [edge.index, edge]));
+  if (sentEdges.size === 0) return false;
+  const moved = tokenEdges(translated).some(({ index, before, after }) => {
+    const edge = sentEdges.get(index);
+    return edge !== undefined && ((before && !edge.before) || (after && !edge.after));
+  });
+  if (moved) return true;
   const outside = (text: string) => text.replace(TOKEN_PATTERN, "");
   const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
   const [got, want] = [outside(translated), outside(sent)];

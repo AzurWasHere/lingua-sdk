@@ -102,6 +102,34 @@ describe("tokens", () => {
     expect(restoreTokens("© ［[[0]] [[1]]。", ["{year}", "Lingua"], sent).ok).toBe(false);
   });
 
+  it("flags a source bracket the engine moved next to a token", () => {
+    // Counts balance: one `]` stays from the source `[1]`, one `[` now touches the token.
+    expect(restoreTokens("ステップ 1] の [[[0]]", ["{total}"], "Step [1] of [[0]]")).toEqual({
+      text: "ステップ 1] の [{total}",
+      ok: false,
+    });
+  });
+
+  it("flags lenticular brackets wrapped around a token", () => {
+    expect(restoreTokens("こんにちは【[[0]]】", ["{name}"], "Hello [[0]]").ok).toBe(false);
+    expect(restoreTokens("こんにちは 【 [[0]]", ["{name}"], "Hello [[0]]").ok).toBe(false);
+  });
+
+  it("allows a bracket that touched the token in the segment sent", () => {
+    const sent = "Name: [[[0]]] and [[1]][[2]]";
+    expect(restoreTokens("Nom : [[[0]]] et [[1]][[2]]", ["{a}", "<b>", "</b>"], sent)).toEqual({
+      text: "Nom : [{a}] et <b></b>",
+      ok: true,
+    });
+  });
+
+  it("keeps a bracket the engine adds to a segment without tokens", () => {
+    expect(restoreTokens("[es] Guarda tus cambios", [], "Save your changes")).toEqual({
+      text: "[es] Guarda tus cambios",
+      ok: true,
+    });
+  });
+
   it("allows brackets that the source literal text holds", () => {
     const sent = "Step [1] of [[0]]";
     expect(restoreTokens("ステップ ［1］ の [[0]]", ["{total}"], sent)).toEqual({

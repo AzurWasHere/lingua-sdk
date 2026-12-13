@@ -200,6 +200,28 @@ describe("icu driver: plural lifting", () => {
     );
   });
 
+  it("reports a source bracket moved next to a token as a lost token", () => {
+    const prepared = prepare("Step [1] of {total}", "ja");
+    expect(prepared.segments).toEqual(["Step [1] of [[0]]"]);
+    expect(prepared.restore(["ステップ 1] の [[[0]]"])).toMatchObject({
+      needsReview: true,
+      tokenLost: true,
+    });
+    expect(prepared.restore(["ステップ [1] の [[0]]"])).toEqual({
+      text: "ステップ [1] の {total}",
+      needsReview: false,
+    });
+  });
+
+  it("keeps a bracket the engine adds to a plain message", () => {
+    expect(prepare("Save your changes", "es").restore(["[es] Guarda tus cambios"])).toEqual({
+      text: "[es] Guarda tus cambios",
+      needsReview: false,
+    });
+    const bracketed = prepare("Name: [{name}]", "fr");
+    expect(identity(bracketed)).toEqual({ text: "Name: [{name}]", needsReview: false });
+  });
+
   it("keeps a bracketed example number translatable", () => {
     const message = "{n, plural, one {[#] item} other {[#] items}}";
     const prepared = prepare(message, "es");
