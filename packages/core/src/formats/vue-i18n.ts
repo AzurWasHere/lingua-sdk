@@ -49,6 +49,7 @@ export const vueI18nDriver: FormatDriver = {
         return {
           text: message,
           needsReview: true,
+          tokenLost: true,
           fallback: perLiteral(forms, PLACEHOLDER, ctx.doNotTranslate, SEPARATOR),
         };
       },

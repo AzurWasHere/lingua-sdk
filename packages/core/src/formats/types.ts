@@ -25,6 +25,11 @@ export interface PrepareContext {
 export interface RestoreResult {
   text: string;
   needsReview: boolean;
+  /**
+   * A token did not come back exactly once, so `text` may hold a damaged placeholder or term.
+   * Without a fallback, the pipeline writes the source text instead and reports the key.
+   */
+  tokenLost?: true;
   /** Translate these segments instead and use its restore; a fallback never has a fallback. */
   fallback?: PreparedMessage;
 }

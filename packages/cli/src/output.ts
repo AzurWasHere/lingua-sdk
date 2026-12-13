@@ -106,6 +106,10 @@ export function formatReport(report: TranslateReport): string[] {
       "Needs review",
       pairs((l) => l.needsReview),
     ),
+    ...section(
+      "Kept source text: a placeholder or term was lost in translation",
+      pairs((l) => l.keptSource),
+    ),
     ...report.locales.flatMap((l) =>
       l.prunedManual.map((key) =>
         c.yellow(`! ${l.locale} ${showKey(key)}: manual translation pruned (key left the source)`),

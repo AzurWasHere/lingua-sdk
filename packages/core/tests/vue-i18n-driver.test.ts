@@ -15,10 +15,10 @@ describe("vue-i18n driver", () => {
 
   it.each([
     ["car | cars", ["car", "cars"]],
-    ["no apples | one apple | {count} apples", ["no apples", "one apple", "LNG0 apples"]],
-    ["{'@'}{account} | {'|'} pipe", ["LNG0LNG1", "LNG0 pipe"]],
-    ["hello {name}", ["hello LNG0"]],
-    ["{count}", ["LNG0"]],
+    ["no apples | one apple | {count} apples", ["no apples", "one apple", "[[0]] apples"]],
+    ["{'@'}{account} | {'|'} pipe", ["[[0]][[1]]", "[[0]] pipe"]],
+    ["hello {name}", ["hello [[0]]"]],
+    ["{count}", ["[[0]]"]],
   ])("splits forms and round trips %s", (message, segments) => {
     const prepared = prepare(message);
     expect(prepared.segments).toEqual(segments);
@@ -30,11 +30,11 @@ describe("vue-i18n driver", () => {
   });
 
   it.each([
-    ["@:message.hello world", "LNG0 world"],
-    ["@.upper:msg", "LNG0"],
-    ["@:(message.hello)", "LNG0"],
-    ["Hi %{name}", "Hi LNG0"],
-    ["a<br/>b", "aLNG0b"],
+    ["@:message.hello world", "[[0]] world"],
+    ["@.upper:msg", "[[0]]"],
+    ["@:(message.hello)", "[[0]]"],
+    ["Hi %{name}", "Hi [[0]]"],
+    ["a<br/>b", "a[[0]]b"],
   ])("tokenizes %s", (message, segment) => {
     expect(prepare(message).segments).toEqual([segment]);
   });
@@ -49,13 +49,13 @@ describe("vue-i18n driver", () => {
 
   it("falls back to per-literal translation across forms when a token is lost", () => {
     const prepared = prepare("{n} apple | {n} apples");
-    const result = prepared.restore(["LNG0 apple", " apples"]);
+    const result = prepared.restore(["[[0]] apple", " apples"]);
     expect(result.needsReview).toBe(true);
     const fallback = result.fallback as PreparedMessage;
     expect(fallback.segments).toEqual(["apple", "apples"]);
     expect(fallback.restore(["Apfel", "Äpfel"])).toEqual({
       text: "{n} Apfel | {n} Äpfel",
-      needsReview: true,
+      needsReview: false,
     });
   });
 });

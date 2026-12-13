@@ -5,55 +5,89 @@ export interface Tokenizer {
   originals: string[];
 }
 
+/**
+ * Sentinel tokens are `[[0]]`, `[[1]]`, …: digits between double brackets. They are not a word
+ * or acronym in any language, so no engine translates or transliterates them (`LNG0` came back
+ * from LibreTranslate as `GNL0`), and the brackets keep a token apart from neighbouring words.
+ */
 export function createTokenizer(): Tokenizer {
   const originals: string[] = [];
   return {
     originals,
     token(original) {
       originals.push(original);
-      return `LNG${originals.length - 1}`;
+      return `[[${originals.length - 1}]]`;
     },
   };
 }
 
-/** Engines may change the case of a token or insert a space before its index. */
-export const TOKEN_PATTERN = /lng\s?(\d+)/gi;
+const OPEN = "[\\[\\uFF3B]";
+const CLOSE = "[\\]\\uFF3D]";
+/** Whitespace and the bidi marks (LRM, RLM, ALM) engines insert around tokens in RTL text. */
+const GAP = "[\\s\\u200E\\u200F\\u061C]*";
+/** ASCII, fullwidth, Arabic-Indic and Extended Arabic-Indic digits. */
+const DIGITS = "[0-9\\uFF10-\\uFF19\\u0660-\\u0669\\u06F0-\\u06F9]+";
 
+/**
+ * Matches a token as engines return it: fullwidth brackets or digits (`ja`, `zh`), Arabic-Indic
+ * digits and bidi marks (`ar`, `fa`), inner spaces, or one bracket dropped on either side.
+ * Literal text that matches is protected as a token of its own, so a match is never ambiguous.
+ */
+export const TOKEN_PATTERN = new RegExp(
+  `${OPEN}(?:${GAP}${OPEN})?${GAP}(${DIGITS})${GAP}${CLOSE}(?:${GAP}${CLOSE})?`,
+  "g",
+);
+
+const ONLY_TOKENS = new RegExp(`^\\s*(?:${TOKEN_PATTERN.source}\\s*)*$`);
+
+/** True when the text holds nothing to translate: only tokens and whitespace. */
+export function isTokensOnly(text: string): boolean {
+  return ONLY_TOKENS.test(text);
+}
+
+const DIGIT_ZEROS = [0x30, 0xff10, 0x0660, 0x06f0];
+
+function asciiDigits(digits: string): string {
+  return [...digits]
+    .map((char) => {
+      const code = char.charCodeAt(0);
+      const zero = DIGIT_ZEROS.find((start) => code >= start && code <= start + 9) ?? 0x30;
+      return String(code - zero);
+    })
+    .join("");
+}
+
+/** `ok` is true only when every original appears exactly once and no unknown token remains. */
 export function restoreTokens(text: string, originals: string[]): { text: string; ok: boolean } {
   const seen = originals.map(() => 0);
   let ok = true;
-  // A token followed by text digits (`LNG0` + `1` → `LNG01`) keeps the longest valid index, no leading zeros.
   const restored = text.replace(TOKEN_PATTERN, (match, digits: string) => {
-    const length = [...digits].reduce((best, _, i) => {
-      const prefix = digits.slice(0, i + 1);
-      const valid =
-        (prefix === "0" || !prefix.startsWith("0")) && Number(prefix) < originals.length;
-      return valid ? i + 1 : best;
-    }, 0);
-    const index = Number(digits.slice(0, length));
-    if (length === 0) {
+    const index = asciiDigits(digits);
+    const original = originals[Number(index)];
+    if (original === undefined || (index !== "0" && index.startsWith("0"))) {
       ok = false;
       return match;
     }
-    seen[index] = (seen[index] ?? 0) + 1;
-    return `${originals[index]}${digits.slice(length)}`;
+    seen[Number(index)] = (seen[Number(index)] ?? 0) + 1;
+    return original;
   });
   return { text: restored, ok: ok && seen.every((count) => count === 1) };
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
 
-/** Replaces each term occurrence (case-sensitive, longest first) with a token. */
+/**
+ * Replaces each term occurrence (case-sensitive, longest first) with a token. Literal text that
+ * looks like a token (`[1]`, `[[2]]`) is tokenized too, so restore never mistakes it for one.
+ */
 export function protectTerms(
   text: string,
   terms: string[],
   tokenizer: Pick<Tokenizer, "token">,
 ): string {
   const sorted = terms.filter((term) => term !== "").sort((a, b) => b.length - a.length);
-  if (sorted.length === 0) return text;
-  return text.replace(new RegExp(sorted.map(escapeRegExp).join("|"), "g"), (term) =>
-    tokenizer.token(term),
-  );
+  const pattern = [...sorted.map(escapeRegExp), TOKEN_PATTERN.source].join("|");
+  return text.replace(new RegExp(pattern, "g"), (match) => tokenizer.token(match));
 }
 
 const CATEGORY_ORDER = ["zero", "one", "two", "few", "many", "other"];
@@ -109,8 +143,8 @@ export function swapExampleNumber(
   replacement: string,
 ): { text: string; ok: boolean } {
   const pattern = new RegExp(
-    `(?<!\\d|\\d[.,]|lng\\s?)${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
-    "gi",
+    `(?<!\\d|\\d[.,]|${OPEN}\\s?)${escapeRegExp(String(n))}(?!\\d|[.,]\\d)`,
+    "g",
   );
   const count = text.match(pattern)?.length ?? 0;
   if (count !== 1) return { text, ok: false };

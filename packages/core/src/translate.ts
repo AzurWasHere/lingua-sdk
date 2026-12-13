@@ -3,6 +3,7 @@ import { buildCatalogObject, type Catalog, type CatalogEntry, writeCatalog } fro
 import type { ResolvedConfig } from "./config";
 import { LinguaError } from "./errors";
 import { getDriver } from "./formats/index";
+import { isTokensOnly } from "./formats/sentinels";
 import type { FormatDriver, PreparedMessage } from "./formats/types";
 import {
   loadSourceCatalogs,
@@ -44,6 +45,8 @@ export interface LocaleReport {
   manual: number;
   staleManual: string[];
   needsReview: string[];
+  /** Keys whose translation lost a placeholder or term token; the source text was written instead. */
+  keptSource: string[];
   pruned: string[];
   prunedManual: string[];
   characters: number;
@@ -88,8 +91,7 @@ interface Segment {
   text: string;
 }
 
-const TOKENS_ONLY = /^\s*(?:lng\s?\d+\s*)+$/i;
-const isIdentity = (text: string) => text.trim() === "" || TOKENS_ONLY.test(text);
+const isIdentity = isTokensOnly;
 const baseCode = (code: string) => code.toLowerCase().replace(/-.*/, "");
 const keyOf = (key: { namespace: string; path: PlannedKey["path"] }) =>
   entryKey(key.namespace, key.path);
@@ -139,6 +141,7 @@ async function translateLocale(ctx: Context, locale: string): Promise<LocaleRepo
     manual: 0,
     staleManual: [],
     needsReview: [],
+    keptSource: [],
     pruned: [],
     prunedManual: [],
     characters: 0,
@@ -223,15 +226,20 @@ async function translateLocale(ctx: Context, locale: string): Promise<LocaleRepo
       else secondRound.push(next);
       return;
     }
-    finals.set(work.key, result.text);
-    report.translated++;
-    if (result.needsReview) report.needsReview.push(keyOf(work.key));
+    // A damaged placeholder or term never reaches the catalog: keep the source text and flag it.
+    const keepSource = result.tokenLost === true;
+    const text = keepSource ? work.key.source : result.text;
+    const needsReview = keepSource || result.needsReview;
+    finals.set(work.key, text);
+    if (keepSource) report.keptSource.push(keyOf(work.key));
+    else report.translated++;
+    if (result.needsReview && !keepSource) report.needsReview.push(keyOf(work.key));
     setLockTarget(lock, keyOf(work.key), locale, {
       source: work.key.source,
-      text: result.text,
+      text,
       ...(engine ? { engine } : {}),
       manual: false,
-      ...(result.needsReview ? { needsReview: true } : {}),
+      ...(needsReview ? { needsReview: true } : {}),
     });
   };
 

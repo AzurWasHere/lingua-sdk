@@ -39,7 +39,7 @@ describe("icu driver: simple messages", () => {
   });
 
   it("tokenizes arguments and tags", () => {
-    expect(prepare("<b>Hi</b> {name}").segments).toEqual(["LNG0HiLNG1 LNG2"]);
+    expect(prepare("<b>Hi</b> {name}").segments).toEqual(["[[0]]Hi[[1]] [[2]]"]);
   });
 
   it("restores tokens after an uppercasing translation", () => {
@@ -50,15 +50,38 @@ describe("icu driver: simple messages", () => {
 
   it("falls back to per-literal translation when a token is lost", () => {
     const prepared = prepare("Hello {name}, welcome to <b>our site</b>");
-    const result = prepared.restore([prepared.segments[0]?.replace("LNG0", "") ?? ""]);
-    expect(result.needsReview).toBe(true);
+    const result = prepared.restore([prepared.segments[0]?.replace("[[0]]", "") ?? ""]);
+    expect(result).toMatchObject({ needsReview: true, tokenLost: true });
     expect(result.fallback?.segments).toEqual(["Hello", ", welcome to", "our site"]);
     const fallback = result.fallback?.restore(["Hallo", ", willkommen auf", "unserer Seite"]);
     expect(fallback).toEqual({
       text: "Hallo {name}, willkommen auf <b>unserer Seite</b>",
-      needsReview: true,
+      needsReview: false,
     });
     expect(fallback?.fallback).toBeUndefined();
+  });
+
+  it("reports a term token the per-literal fallback could not restore", () => {
+    const prepared = prepare("© {year} Lingua. All rights reserved.", "es", ["Lingua"]);
+    expect(prepared.segments).toEqual(["© [[0]] [[1]]. All rights reserved."]);
+    const result = prepared.restore(["© [[0]] GNL1. Todos los derechos reservados."]);
+    const fallback = result.fallback as PreparedMessage;
+    expect(fallback.segments).toEqual(["©", "[[0]]. All rights reserved."]);
+    expect(fallback.restore(["©", "GNL0. Todos los derechos reservados."])).toMatchObject({
+      needsReview: true,
+      tokenLost: true,
+    });
+  });
+
+  it("passes the fullwidth tokens of a Japanese translation", () => {
+    const prepared = prepare("<b>Hello</b> {name}, welcome to Lingua", "ja", ["Lingua"]);
+    expect(prepared.segments).toEqual(["[[0]]Hello[[1]] [[2]], welcome to [[3]]"]);
+    expect(
+      prepared.restore(["［［０］］こんにちは［［１］］［［２］］さん、［［３］］へようこそ"]),
+    ).toEqual({
+      text: "<b>こんにちは</b>{name}さん、Linguaへようこそ",
+      needsReview: false,
+    });
   });
 
   it("protects doNotTranslate terms", () => {
@@ -131,9 +154,9 @@ describe("icu driver: plural lifting", () => {
     const prepared = prepare(message, "en");
     expect(prepared.segments).toEqual([
       "Nobody",
-      "Only LNG0",
-      "LNG0 and 1 other",
-      "LNG0 and 2 others",
+      "Only [[0]]",
+      "[[0]] and 1 other",
+      "[[0]] and 2 others",
     ]);
     const result = identity(prepared);
     expect(result.needsReview).toBe(false);
@@ -211,8 +234,11 @@ describe("icu driver: plural lifting", () => {
     const prepared = prepare(message, "en");
     expect(prepared.segments).toEqual(["x", "xs", "y", "ys", "z", "zs"]);
     const result = identity(prepared);
-    expect(result.needsReview).toBe(true);
+    expect(result.needsReview).toBe(false);
     expect(ast(result.text)).toEqual(ast(message));
+    // Per-literal mode keeps the source branches; ru also needs few and many.
+    expect(identity(prepare(message, "ru")).needsReview).toBe(true);
+    expect(identity(prepare(message, "ja")).needsReview).toBe(false);
   });
 
   it("flags a translation that spells out the example number", () => {
@@ -224,8 +250,8 @@ describe("icu driver: plural lifting", () => {
 
   it("falls back when a lifted variant loses a tag token", () => {
     const prepared = prepare("{n, plural, one {<b>#</b> item} other {<b>#</b> items}}", "en");
-    expect(prepared.segments).toEqual(["LNG01LNG1 item", "LNG02LNG1 items"]);
-    const result = prepared.restore(["LNG0 1 item", "LNG0 2 LNG1 items"]);
+    expect(prepared.segments).toEqual(["[[0]]1[[1]] item", "[[0]]2[[1]] items"]);
+    const result = prepared.restore(["[[0]] 1 item", "[[0]] 2 [[1]] items"]);
     expect(result.needsReview).toBe(true);
     const fallback = result.fallback as PreparedMessage;
     expect(fallback.segments).toEqual(["item", "items"]);
