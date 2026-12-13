@@ -69,7 +69,7 @@ export function perLiteral(
       const parts = split.map((form) => [...form]);
       let ok = true;
       literals.forEach(({ f, p, lead, trail, segment, originals }, i) => {
-        const body = restoreTokens(translated[i] ?? segment, originals);
+        const body = restoreTokens(translated[i] ?? segment, originals, segment);
         if (!body.ok) ok = false;
         (parts[f] as string[])[p] = `${lead}${body.text}${trail}`;
       });
@@ -134,6 +134,7 @@ function prepareMessage(
       const parked = restoreTokens(
         translated ?? segment,
         originals.map((_, i) => String.fromCharCode(PARK + i)),
+        segment,
       );
       const swapped =
         count === undefined ? parked : swapExampleNumber(parked.text, count, "{{count}}");

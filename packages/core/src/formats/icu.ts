@@ -248,7 +248,7 @@ function plain(text: string, ctx: PrepareContext): PreparedMessage {
   return {
     segments: [segment],
     restore([translated]) {
-      const restored = restoreTokens(translated ?? segment, tokenizer.originals);
+      const restored = restoreTokens(translated ?? segment, tokenizer.originals, segment);
       if (restored.ok) return { text: restored.text, needsReview: false };
       return { text: restored.text, needsReview: true, tokenLost: true };
     },
@@ -313,7 +313,11 @@ function perLiteral(text: string, parsed: Parsed, ctx: PrepareContext): Prepared
       const result = literals.reduceRight((out, { el, inPlural, value, segment, originals }, i) => {
         const lead = el.value.slice(0, el.value.indexOf(value));
         const trail = el.value.slice(el.value.indexOf(value) + value.length);
-        const body = restoreTokens(escapeIcu(translated[i] ?? segment, inPlural), originals);
+        const body = restoreTokens(
+          escapeIcu(translated[i] ?? segment, inPlural),
+          originals,
+          segment,
+        );
         if (!body.ok) ok = false;
         const start = el.location?.start.offset ?? 0;
         const end = el.location?.end.offset ?? 0;
@@ -363,6 +367,7 @@ function lifted(text: string, parsed: Parsed, ctx: PrepareContext): PreparedMess
         const parked = restoreTokens(
           escapeIcu(translated[i] ?? segment, inPlural),
           originals.map((_, index) => String.fromCharCode(PARK + index)),
+          segment,
         );
         if (!parked.ok) tokensOk = false;
         // ponytail: two plurals sharing an example number (en one/one = 1) can't be swapped back; they get flagged for review.

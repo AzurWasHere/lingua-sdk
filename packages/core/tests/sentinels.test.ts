@@ -13,7 +13,10 @@ describe("tokens", () => {
   const originals = ["{name}", "<b>"];
 
   it("restores tokens", () => {
-    expect(restoreTokens("Hi [[0]] [[1]]", originals)).toEqual({ text: "Hi {name} <b>", ok: true });
+    expect(restoreTokens("Hi [[0]] [[1]]", originals, "Hi [[0]] [[1]]")).toEqual({
+      text: "Hi {name} <b>",
+      ok: true,
+    });
   });
 
   it("contains no letters, so no engine can translate or transliterate it", () => {
@@ -31,7 +34,7 @@ describe("tokens", () => {
     const tokenizer = createTokenizer();
     const segment = protectTerms("© 2026 Lingua. All rights reserved.", ["Lingua"], tokenizer);
     expect(segment).toBe("© 2026 [[0]]. All rights reserved.");
-    expect(restoreTokens(libreEs(segment), tokenizer.originals)).toEqual({
+    expect(restoreTokens(libreEs(segment), tokenizer.originals, segment)).toEqual({
       text: "© 2026 Lingua. Todos los derechos reservados.",
       ok: true,
     });
@@ -44,7 +47,7 @@ describe("tokens", () => {
     ["inner spaces", "Hi [[ 0 ]] [ [1] ]"],
     ["one dropped bracket", "Hi [[0] [1]]"],
   ])("tolerates %s", (_, text) => {
-    const restored = restoreTokens(text, originals);
+    const restored = restoreTokens(text, originals, "Hi [[0]] [[1]]");
     expect(restored.ok).toBe(true);
     expect(restored.text).toContain("{name}");
     expect(restored.text).toContain("<b>");
@@ -52,9 +55,9 @@ describe("tokens", () => {
   });
 
   it("flags duplicates, missing and out-of-range tokens", () => {
-    expect(restoreTokens("[[0]] [[0]] [[1]]", originals).ok).toBe(false);
-    expect(restoreTokens("[[0]]", originals).ok).toBe(false);
-    expect(restoreTokens("[[0]] [[1]] [[7]]", originals)).toEqual({
+    expect(restoreTokens("[[0]] [[0]] [[1]]", originals, "[[0]] [[1]]").ok).toBe(false);
+    expect(restoreTokens("[[0]]", originals, "[[0]] [[1]]").ok).toBe(false);
+    expect(restoreTokens("[[0]] [[1]] [[7]]", originals, "[[0]] [[1]]")).toEqual({
       text: "{name} <b> [[7]]",
       ok: false,
     });
@@ -73,15 +76,38 @@ describe("tokens", () => {
     const tokenizer = createTokenizer();
     const segment = protectTerms("See note [1], [[2] and [[3]]", [], tokenizer);
     expect(segment).toBe("See note [1], [[0]] and [[1]]");
-    expect(restoreTokens("Siehe Anmerkung [1], [[0]] und [[1]]", tokenizer.originals)).toEqual({
+    expect(
+      restoreTokens("Siehe Anmerkung [1], [[0]] und [[1]]", tokenizer.originals, segment),
+    ).toEqual({
       text: "Siehe Anmerkung [1], [[2] und [[3]]",
       ok: true,
     });
   });
 
   it("does not read a single-bracketed number as a token", () => {
-    expect(restoreTokens("[1] item [[0]]", ["{x}"])).toEqual({ text: "[1] item {x}", ok: true });
+    expect(restoreTokens("[1] item [[0]]", ["{x}"], "[1] item [[0]]")).toEqual({
+      text: "[1] item {x}",
+      ok: true,
+    });
     expect(swapExampleNumber("[1] item", 1, "#")).toEqual({ text: "[#] item", ok: true });
+  });
+
+  it("flags a bracket the engine added around a token", () => {
+    const sent = "© [[0]] [[1]]. All rights reserved.";
+    // Reconstructed from a live libre run (ja).
+    expect(restoreTokens("© [[0]]] [[[1]]]]。", ["{year}", "Lingua"], sent)).toEqual({
+      text: "© {year}] [Lingua]]。",
+      ok: false,
+    });
+    expect(restoreTokens("© ［[[0]] [[1]]。", ["{year}", "Lingua"], sent).ok).toBe(false);
+  });
+
+  it("allows brackets that the source literal text holds", () => {
+    const sent = "Step [1] of [[0]]";
+    expect(restoreTokens("ステップ ［1］ の [[0]]", ["{total}"], sent)).toEqual({
+      text: "ステップ ［1］ の {total}",
+      ok: true,
+    });
   });
 
   it("recognizes token-only text", () => {

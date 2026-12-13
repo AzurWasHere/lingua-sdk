@@ -21,7 +21,7 @@ const LIMIT_HEADERS = {
   "X-Usage-Included-Remaining": "1000",
 };
 const translation = (text: string, target: string) => ({
-  text: `[${target}] ${text}`,
+  text: `(${target}) ${text}`,
   detected: "en",
   confidence: 1,
   engine: "libre",
@@ -196,12 +196,12 @@ describe("translate and check", () => {
     const first = await run("translate");
     expect(first.code).toBe(0);
     expect(await json("messages/es.json")).toEqual({
-      greeting: "[es] Hello",
-      nav: { home: "[es] Home" },
+      greeting: "(es) Hello",
+      nav: { home: "(es) Home" },
     });
     expect(await json("messages/fr.json")).toEqual({
-      greeting: "[fr] Hello",
-      nav: { home: "[fr] Home" },
+      greeting: "(fr) Hello",
+      nav: { home: "(fr) Home" },
     });
     expect(has("lingua.lock.json")).toBe(true);
     expect(first.stdout).toMatch(/locale\s+translated\s+reused/);
@@ -290,7 +290,7 @@ describe("translate and check", () => {
     expect(code).toBe(0);
     expect(requests).toContain("POST /v1/translate");
     expect(stderr).toContain("one request at a time");
-    expect((await json("messages/es.json")).greeting).toBe("[es] Hello");
+    expect((await json("messages/es.json")).greeting).toBe("(es) Hello");
   });
 });
 
@@ -313,7 +313,7 @@ describe("wrapper mode", () => {
     expect((await run("extract")).code).toBe(0);
     expect(await json("messages/en.json")).toEqual({ [id]: "Hello" });
     expect((await run("translate")).code).toBe(0);
-    expect(await json("messages/es.json")).toEqual({ [id]: "[es] Hello" });
+    expect(await json("messages/es.json")).toEqual({ [id]: "(es) Hello" });
     expect((await run("check")).code).toBe(0);
 
     await put("src/page.tsx", page("Hello world"));
@@ -344,7 +344,7 @@ describe("watch", () => {
     });
     await until(() => stdout.includes("watching"));
     await put("messages/en.json", { greeting: "Hello", nav: { home: "Home" }, bye: "Bye" });
-    await until(async () => (await json("messages/es.json").catch(() => ({}))).bye === "[es] Bye");
+    await until(async () => (await json("messages/es.json").catch(() => ({}))).bye === "(es) Bye");
     process.emit("SIGINT");
     expect(await exit).toBe(0);
   });

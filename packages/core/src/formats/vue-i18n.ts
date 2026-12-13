@@ -42,7 +42,7 @@ export const vueI18nDriver: FormatDriver = {
       segments: prepared.map(({ segment }) => segment),
       restore(translated) {
         const restored = prepared.map(({ segment, originals }, i) =>
-          restoreTokens(translated[i] ?? segment, originals),
+          restoreTokens(translated[i] ?? segment, originals, segment),
         );
         const message = restored.map(({ text }) => text).join(SEPARATOR);
         if (restored.every(({ ok }) => ok)) return { text: message, needsReview: false };

@@ -60,8 +60,30 @@ function asciiDigits(digits: string): string {
     .join("");
 }
 
-/** `ok` is true only when every original appears exactly once and no unknown token remains. */
-export function restoreTokens(text: string, originals: string[]): { text: string; ok: boolean } {
+const OPENERS = new RegExp(OPEN, "g");
+const CLOSERS = new RegExp(CLOSE, "g");
+
+/**
+ * True when the translation holds more opening or closing brackets outside tokens than the
+ * segment sent. Engines add brackets around tokens (`[[[0]]]]`); a tolerant match restores the
+ * token but would leave the extra bracket in the message.
+ */
+function hasStrayBrackets(translated: string, sent: string): boolean {
+  const outside = (text: string) => text.replace(TOKEN_PATTERN, "");
+  const count = (text: string, pattern: RegExp) => text.match(pattern)?.length ?? 0;
+  const [got, want] = [outside(translated), outside(sent)];
+  return count(got, OPENERS) > count(want, OPENERS) || count(got, CLOSERS) > count(want, CLOSERS);
+}
+
+/**
+ * `ok` is true only when every original appears exactly once, no unknown token remains, and the
+ * translation adds no bracket that the segment `sent` did not hold outside its tokens.
+ */
+export function restoreTokens(
+  text: string,
+  originals: string[],
+  sent: string,
+): { text: string; ok: boolean } {
   const seen = originals.map(() => 0);
   let ok = true;
   const restored = text.replace(TOKEN_PATTERN, (match, digits: string) => {
@@ -74,7 +96,8 @@ export function restoreTokens(text: string, originals: string[]): { text: string
     seen[Number(index)] = (seen[Number(index)] ?? 0) + 1;
     return original;
   });
-  return { text: restored, ok: ok && seen.every((count) => count === 1) };
+  const complete = seen.every((count) => count === 1);
+  return { text: restored, ok: ok && complete && !hasStrayBrackets(text, sent) };
 }
 
 const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&");
